@@ -1,0 +1,8 @@
+{
+  "name": "workshop-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Express frontend for the DevOps workshop registration app",
+  "scripts": {"start": "node server.js"},
+  "dependencies": {"express": "5.1.0"}
+}

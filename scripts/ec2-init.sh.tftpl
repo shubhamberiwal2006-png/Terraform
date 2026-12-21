@@ -1,0 +1,59 @@
+#!/bin/bash
+set -euxo pipefail
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates
+id workshop >/dev/null 2>&1 || useradd --system --create-home workshop
+%{ if backend ~}
+apt-get install -y python3 python3-venv
+install -d -o workshop -g workshop /opt/workshop/backend /var/lib/workshop
+cd /opt/workshop/backend
+echo '${backend_app}' | base64 -d | gzip -d > app.py
+echo '${backend_requirements}' | base64 -d | gzip -d > requirements.txt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cat > /etc/systemd/system/workshop-backend.service <<'UNIT'
+[Unit]
+Description=Workshop Flask backend
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=workshop
+WorkingDirectory=/opt/workshop/backend
+Environment=DATABASE_PATH=/var/lib/workshop/registrations.db
+ExecStart=/opt/workshop/backend/.venv/bin/gunicorn --bind 0.0.0.0:5000 --workers 2 app:app
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now workshop-backend
+%{ endif ~}
+%{ if frontend ~}
+apt-get install -y nodejs npm
+install -d -o workshop -g workshop /opt/workshop/frontend/public
+cd /opt/workshop/frontend
+echo '${frontend_server}' | base64 -d | gzip -d > server.js
+echo '${frontend_package}' | base64 -d | gzip -d > package.json
+echo '${frontend_lock}' | base64 -d | gzip -d > package-lock.json
+echo '${frontend_css}' | base64 -d | gzip -d > public/style.css
+npm ci --omit=dev
+cat > /etc/systemd/system/workshop-frontend.service <<'UNIT'
+[Unit]
+Description=Workshop Express frontend
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=workshop
+WorkingDirectory=/opt/workshop/frontend
+Environment=PORT=3000
+Environment=NODE_ENV=production
+Environment=BACKEND_URL=${backend_url}
+ExecStart=/usr/bin/node /opt/workshop/frontend/server.js
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now workshop-frontend
+%{ endif ~}
